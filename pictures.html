@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>媒体文件管理库</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: Arial, sans-serif;
+    }
+
+    body {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 20px;
+      background: #f5f7fa;
+    }
+
+    /* 标题 */
+    h1 {
+      text-align: center;
+      color: #333;
+      margin-bottom: 25px;
+      font-size: 24px;
+    }
+
+    /* 上传区域 */
+    .upload-card {
+      background: white;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+      margin-bottom: 25px;
+    }
+
+    .form-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 15px;
+      align-items: center;
+    }
+
+    input, select {
+      padding: 10px 14px;
+      border: 1px solid #ddd;
+      border-radius: 6px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    input:focus, select:focus {
+      border-color: #409eff;
+    }
+
+    .btn {
+      padding: 10px 20px;
+      background: #409eff;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      background: #337ecc;
+    }
+
+    .btn-danger {
+      background: #f56c6c;
+    }
+
+    #file-input {
+      display: none;
+    }
+
+    /* 筛选区域 */
+    .filter-box {
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      margin-bottom: 25px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    }
+
+    .filter-title {
+      font-weight: bold;
+      margin-bottom: 12px;
+      color: #555;
+    }
+
+    /* 网格布局 */
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 18px;
+    }
+
+    /* 文件卡片 */
+    .card {
+      background: white;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      transition: transform 0.2s;
+      cursor: pointer;
+    }
+
+    .card:hover {
+      transform: translateY(-4px);
+    }
+
+    .media-box {
+      width: 100%;
+      height: 160px;
+      object-fit: cover;
+      display: block;
+    }
+
+    .info {
+      padding: 10px;
+      font-size: 13px;
+      color: #666;
+    }
+
+    .info .name {
+      font-weight: bold;
+      margin-bottom: 4px;
+      color: #333;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 预览弹窗 */
+    .modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.85);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 999;
+    }
+
+    .modal-content {
+      max-width: 90%;
+      max-height: 90vh;
+    }
+
+    .close {
+      position: absolute;
+      top: 20px;
+      right: 35px;
+      color: white;
+      font-size: 40px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>媒体文件上传与管理（按单位/日期筛选）</h1>
+
+  <!-- 上传区域 -->
+  <div class="upload-card">
+    <div class="form-row">
+      <input type="text" id="unit" placeholder="请输入单位名称（必填）" style="flex:1">
+      <input type="date" id="date" required>
+      <label for="file-input" class="btn">选择图片/视频</label>
+      <button class="btn" id="upload-btn">开始上传</button>
+      <button class="btn btn-danger" id="clear-all">清空所有数据</button>
+    </div>
+    <input type="file" id="file-input" accept="image/*,video/mp4" multiple>
+    <p style="color:#999; font-size:13px; margin-top:8px">支持：jpg/png/gif/webp/mp4，可多选</p>
+  </div>
+
+  <!-- 筛选区域 -->
+  <div class="filter-box">
+    <div class="filter-title">🔍 筛选查找</div>
+    <div class="form-row">
+      <input type="text" id="filter-unit" placeholder="按单位名称搜索" style="flex:1">
+      <input type="date" id="filter-date-start" placeholder="开始日期">
+      <input type="date" id="filter-date-end" placeholder="结束日期">
+      <button class="btn" id="search-btn">搜索</button>
+      <button class="btn" id="reset-btn">重置</button>
+    </div>
+  </div>
+
+  <!-- 媒体展示 -->
+  <div class="gallery" id="gallery"></div>
+
+  <!-- 预览弹窗 -->
+  <div class="modal" id="previewModal">
+    <span class="close">&times;</span>
+    <div class="modal-content" id="previewContent"></div>
+  </div>
+
+<script>
+  const fileInput = document.getElementById('file-input');
+  const uploadBtn = document.getElementById('upload-btn');
+  const gallery = document.getElementById('gallery');
+  const previewModal = document.getElementById('previewModal');
+  const previewContent = document.getElementById('previewContent');
+  const STORAGE_KEY = 'mediaLibrary';
+  let selectedFiles = [];
+
+  // 页面加载时渲染
+  window.onload = () => {
+    renderList(getAllData());
+  };
+
+  // 选择文件
+  fileInput.onchange = (e) => {
+    selectedFiles = Array.from(e.target.files);
+  };
+
+  // 上传
+  uploadBtn.onclick = () => {
+    const unit = document.getElementById('unit').value.trim();
+    const date = document.getElementById('date').value;
+    
+    if (!unit || !date || selectedFiles.length === 0) {
+      alert('请填写单位、日期，并选择文件！');
+      return;
+    }
+
+    selectedFiles.forEach(file => {
+      if (!file.type.startsWith('image/') && file.type !== 'video/mp4') return;
+      
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const item = {
+          id: Date.now() + Math.random(),
+          unit,
+          date,
+          name: file.name,
+          type: file.type,
+          url: ev.target.result
+        };
+        saveData(item);
+        renderList(getAllData());
+      };
+      reader.readAsDataURL(file);
+    });
+
+    alert('上传完成！');
+    fileInput.value = '';
+    selectedFiles = [];
+  };
+
+  // 保存到本地
+  function saveData(item) {
+    let list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    list.unshift(item);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  }
+
+  // 获取所有数据
+  function getAllData() {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+  }
+
+  // 渲染列表
+  function renderList(list) {
+    gallery.innerHTML = '';
+    list.forEach(item => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      
+      const media = item.type.startsWith('image/') 
+        ? `<img src="${item.url}" class="media-box">`
+        : `<video src="${item.url}" class="media-box" muted></video>`;
+
+      card.innerHTML = `
+        ${media}
+        <div class="info">
+          <div class="name">${item.name}</div>
+          <div>单位：${item.unit}</div>
+          <div>日期：${item.date}</div>
+        </div>
+      `;
+      card.onclick = () => showPreview(item.url, item.type);
+      gallery.appendChild(card);
+    });
+  }
+
+  // 预览
+  function showPreview(url, type) {
+    previewContent.innerHTML = type.startsWith('image/')
+      ? `<img src="${url}" style="max-width:100%; max-height:85vh;">`
+      : `<video src="${url}" controls autoplay style="max-width:100%; max-height:85vh;"></video>`;
+    previewModal.style.display = 'flex';
+  }
+
+  // 关闭预览
+  document.querySelector('.close').onclick = () => {
+    previewModal.style.display = 'none';
+    previewContent.innerHTML = '';
+  };
+
+  // 搜索筛选
+  document.getElementById('search-btn').onclick = () => {
+    const unit = document.getElementById('filter-unit').value.trim();
+    const start = document.getElementById('filter-date-start').value;
+    const end = document.getElementById('filter-date-end').value;
+    
+    let list = getAllData();
+    
+    if (unit) list = list.filter(i => i.unit.includes(unit));
+    if (start) list = list.filter(i => i.date >= start);
+    if (end) list = list.filter(i => i.date <= end);
+    
+    renderList(list);
+  };
+
+  // 重置筛选
+  document.getElementById('reset-btn').onclick = () => {
+    document.getElementById('filter-unit').value = '';
+    document.getElementById('filter-date-start').value = '';
+    document.getElementById('filter-date-end').value = '';
+    renderList(getAllData());
+  };
+
+  // 清空所有
+  document.getElementById('clear-all').onclick = () => {
+    if (confirm('确定要清空所有数据吗？不可恢复！')) {
+      localStorage.removeItem(STORAGE_KEY);
+      renderList([]);
+    }
+  };
+</script>
+</body>
+</html>
