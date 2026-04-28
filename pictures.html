@@ -19,7 +19,6 @@
       background: #f5f7fa;
     }
 
-    /* 标题 */
     h1 {
       text-align: center;
       color: #333;
@@ -27,7 +26,6 @@
       font-size: 24px;
     }
 
-    /* 上传区域 */
     .upload-card {
       background: white;
       padding: 25px;
@@ -77,7 +75,6 @@
       display: none;
     }
 
-    /* 筛选区域 */
     .filter-box {
       background: white;
       padding: 20px;
@@ -92,14 +89,12 @@
       color: #555;
     }
 
-    /* 网格布局 */
     .gallery {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
       gap: 18px;
     }
 
-    /* 文件卡片 */
     .card {
       background: white;
       border-radius: 10px;
@@ -107,6 +102,7 @@
       box-shadow: 0 2px 8px rgba(0,0,0,0.08);
       transition: transform 0.2s;
       cursor: pointer;
+      position: relative;
     }
 
     .card:hover {
@@ -135,13 +131,28 @@
       text-overflow: ellipsis;
     }
 
-    /* 预览弹窗 */
+    .delete-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 24px;
+      height: 24px;
+      background: rgba(255,70,70,0.9);
+      color: white;
+      border: none;
+      border-radius: 50%;
+      font-size: 14px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+
     .modal {
       position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
       background: rgba(0,0,0,0.85);
       display: none;
       justify-content: center;
@@ -156,8 +167,7 @@
 
     .close {
       position: absolute;
-      top: 20px;
-      right: 35px;
+      top: 20px; right: 35px;
       color: white;
       font-size: 40px;
       cursor: pointer;
@@ -168,7 +178,6 @@
 <body>
   <h1>媒体文件上传与管理（按单位/日期筛选）</h1>
 
-  <!-- 上传区域 -->
   <div class="upload-card">
     <div class="form-row">
       <input type="text" id="unit" placeholder="请输入单位名称（必填）" style="flex:1">
@@ -181,22 +190,20 @@
     <p style="color:#999; font-size:13px; margin-top:8px">支持：jpg/png/gif/webp/mp4，可多选</p>
   </div>
 
-  <!-- 筛选区域 -->
   <div class="filter-box">
-    <div class="filter-title">🔍 筛选查找</div>
+    <div class="filter-title">🔍 筛选查找 / ⛔ 按条件删除</div>
     <div class="form-row">
-      <input type="text" id="filter-unit" placeholder="按单位名称搜索" style="flex:1">
+      <input type="text" id="filter-unit" placeholder="按单位名称搜索 / 删除" style="flex:1">
       <input type="date" id="filter-date-start" placeholder="开始日期">
       <input type="date" id="filter-date-end" placeholder="结束日期">
       <button class="btn" id="search-btn">搜索</button>
       <button class="btn" id="reset-btn">重置</button>
+      <button class="btn btn-danger" id="delete-by-condition">按条件删除</button>
     </div>
   </div>
 
-  <!-- 媒体展示 -->
   <div class="gallery" id="gallery"></div>
 
-  <!-- 预览弹窗 -->
   <div class="modal" id="previewModal">
     <span class="close">&times;</span>
     <div class="modal-content" id="previewContent"></div>
@@ -208,12 +215,71 @@
   const gallery = document.getElementById('gallery');
   const previewModal = document.getElementById('previewModal');
   const previewContent = document.getElementById('previewContent');
-  const STORAGE_KEY = 'mediaLibrary';
+  const CLEAR_PASSWORD = '123456';
   let selectedFiles = [];
+  let db;
 
-  // 页面加载时渲染
-  window.onload = () => {
-    renderList(getAllData());
+  // 打开 IndexedDB 数据库
+  function openDB() {
+    return new Promise(resolve => {
+      const request = indexedDB.open('MediaLibraryDB', 1);
+      request.onupgradeneeded = e => {
+        db = e.target.result;
+        if (!db.objectStoreNames.contains('media')) {
+          db.createObjectStore('media', { keyPath: 'id' });
+        }
+      };
+      request.onsuccess = e => {
+        db = e.target.result;
+        resolve();
+      };
+    });
+  }
+
+  // 保存媒体
+  function saveMedia(item) {
+    return new Promise(resolve => {
+      const tx = db.transaction('media', 'readwrite');
+      const store = tx.objectStore('media');
+      store.add(item);
+      tx.oncomplete = resolve;
+    });
+  }
+
+  // 获取所有
+  function getAllMedia() {
+    return new Promise(resolve => {
+      const tx = db.transaction('media', 'readonly');
+      const store = tx.objectStore('media');
+      const request = store.getAll();
+      request.onsuccess = () => resolve(request.result.reverse());
+    });
+  }
+
+  // 删除单个
+  function deleteMedia(id) {
+    return new Promise(resolve => {
+      const tx = db.transaction('media', 'readwrite');
+      const store = tx.objectStore('media');
+      store.delete(id);
+      tx.oncomplete = resolve;
+    });
+  }
+
+  // 清空全部
+  function clearAllMedia() {
+    return new Promise(resolve => {
+      const tx = db.transaction('media', 'readwrite');
+      const store = tx.objectStore('media');
+      store.clear();
+      tx.oncomplete = resolve;
+    });
+  }
+
+  // 初始化
+  window.onload = async () => {
+    await openDB();
+    renderList(await getAllMedia());
   };
 
   // 选择文件
@@ -222,7 +288,7 @@
   };
 
   // 上传
-  uploadBtn.onclick = () => {
+  uploadBtn.onclick = async () => {
     const unit = document.getElementById('unit').value.trim();
     const date = document.getElementById('date').value;
     
@@ -231,71 +297,65 @@
       return;
     }
 
-    selectedFiles.forEach(file => {
-      if (!file.type.startsWith('image/') && file.type !== 'video/mp4') return;
+    for (const file of selectedFiles) {
+      if (!file.type.startsWith('image/') && file.type !== 'video/mp4') continue;
       
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const item = {
-          id: Date.now() + Math.random(),
-          unit,
-          date,
-          name: file.name,
-          type: file.type,
-          url: ev.target.result
-        };
-        saveData(item);
-        renderList(getAllData());
-      };
-      reader.readAsDataURL(file);
-    });
+      const url = await new Promise(resolve => {
+        const reader = new FileReader();
+        reader.onload = e => resolve(e.target.result);
+        reader.readAsDataURL(file);
+      });
+
+      await saveMedia({
+        id: Date.now() + Math.random(),
+        unit, date, name: file.name, type: file.type, url
+      });
+    }
 
     alert('上传完成！');
     fileInput.value = '';
     selectedFiles = [];
+    renderList(await getAllMedia());
   };
 
-  // 保存到本地
-  function saveData(item) {
-    let list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-    list.unshift(item);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-  }
-
-  // 获取所有数据
-  function getAllData() {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-  }
-
   // 渲染列表
-  function renderList(list) {
+  async function renderList(list) {
     gallery.innerHTML = '';
-    list.forEach(item => {
+    for (const item of list) {
       const card = document.createElement('div');
       card.className = 'card';
       
-      const media = item.type.startsWith('image/') 
+      let mediaHtml = item.type.startsWith('image/')
         ? `<img src="${item.url}" class="media-box">`
-        : `<video src="${item.url}" class="media-box" muted></video>`;
+        : `<video class="media-box" muted playsinline><source src="${item.url}" type="${item.type}"></video>`;
 
       card.innerHTML = `
-        ${media}
+        <button class="delete-btn" onclick="deleteSingle(${item.id})">×</button>
+        ${mediaHtml}
         <div class="info">
           <div class="name">${item.name}</div>
           <div>单位：${item.unit}</div>
           <div>日期：${item.date}</div>
         </div>
       `;
-      card.onclick = () => showPreview(item.url, item.type);
+      card.onclick = (e) => {
+        if (e.target.classList.contains('delete-btn')) return;
+        showPreview(item.url, item.type);
+      };
       gallery.appendChild(card);
-    });
+
+      if (!item.type.startsWith('image/')) {
+        const video = card.querySelector('video');
+        video.onloadeddata = () => video.currentTime = 0.1;
+      }
+    }
   }
 
   // 预览
   function showPreview(url, type) {
     previewContent.innerHTML = type.startsWith('image/')
-      ? `<img src="${url}" style="max-width:100%; max-height:85vh;">`
-      : `<video src="${url}" controls autoplay style="max-width:100%; max-height:85vh;"></video>`;
+      ? `<img src="${url}" style="max-width:100%;max-height:85vh;">`
+      : `<video src="${url}" controls autoplay style="max-width:100%;max-height:85vh;"></video>`;
     previewModal.style.display = 'flex';
   }
 
@@ -305,35 +365,62 @@
     previewContent.innerHTML = '';
   };
 
-  // 搜索筛选
-  document.getElementById('search-btn').onclick = () => {
+  // 搜索
+  document.getElementById('search-btn').onclick = async () => {
     const unit = document.getElementById('filter-unit').value.trim();
     const start = document.getElementById('filter-date-start').value;
     const end = document.getElementById('filter-date-end').value;
-    
-    let list = getAllData();
-    
+    let list = await getAllMedia();
     if (unit) list = list.filter(i => i.unit.includes(unit));
     if (start) list = list.filter(i => i.date >= start);
     if (end) list = list.filter(i => i.date <= end);
-    
     renderList(list);
   };
 
-  // 重置筛选
-  document.getElementById('reset-btn').onclick = () => {
+  // 重置
+  document.getElementById('reset-btn').onclick = async () => {
     document.getElementById('filter-unit').value = '';
     document.getElementById('filter-date-start').value = '';
     document.getElementById('filter-date-end').value = '';
-    renderList(getAllData());
+    renderList(await getAllMedia());
   };
 
   // 清空所有
-  document.getElementById('clear-all').onclick = () => {
-    if (confirm('确定要清空所有数据吗？不可恢复！')) {
-      localStorage.removeItem(STORAGE_KEY);
-      renderList([]);
-    }
+  document.getElementById('clear-all').onclick = async () => {
+    const pwd = prompt('请输入清空密码：');
+    if (pwd !== CLEAR_PASSWORD) return alert('密码错误！');
+    if (!confirm('确定清空所有数据？')) return;
+    await clearAllMedia();
+    renderList([]);
+    alert('已清空！');
+  };
+
+  // 删除单个
+  async function deleteSingle(id) {
+    if (!confirm('确定删除？')) return;
+    await deleteMedia(id);
+    renderList(await getAllMedia());
+  }
+
+  // 按条件删除
+  document.getElementById('delete-by-condition').onclick = async () => {
+    const unit = document.getElementById('filter-unit').value.trim();
+    const start = document.getElementById('filter-date-start').value;
+    const end = document.getElementById('filter-date-end').value;
+    if (!unit && !start && !end) return alert('请填写条件');
+    if (!confirm('确定删除符合条件的文件？')) return;
+
+    let all = await getAllMedia();
+    const toDelete = all.filter(i => {
+      const matchUnit = unit ? i.unit.includes(unit) : true;
+      const matchStart = start ? i.date >= start : true;
+      const matchEnd = end ? i.date <= end : true;
+      return matchUnit && matchStart && matchEnd;
+    });
+
+    for (const item of toDelete) await deleteMedia(item.id);
+    renderList(await getAllMedia());
+    alert(`删除成功：${toDelete.length} 个`);
   };
 </script>
 </body>
